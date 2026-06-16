@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trifusion — Catálogo</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+:root {
+  --bg: #050712; --surface: #101624; --surface2: #1a223a;
+  --border: #1f2940; --accent: #00c3ff; --accent2: #007bff;
+  --gradient: linear-gradient(135deg,#00c3ff,#007bff);
+  --text: #e6ecff; --muted: #6c757d;
+  --danger: #dc3545; --success: #28a745; --vip: #ff6b35;
+  --radius: 16px;
+  --header-h: clamp(52px,10vw,72px);
+  --btn-min: 44px;
+  --card-min-w: 160px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{font-size:clamp(14px,2.5vw,16px)}
+body{
+  font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+  background:linear-gradient(135deg,#0a0f2c,#050712);color:var(--text);
+  min-height:100vh;background-attachment:fixed
+}
+::selection{background:var(--accent);color:#000}
+
+/* ===== HEADER ===== */
+header{
+  background:rgba(0,0,0,.92);backdrop-filter:blur(14px);
+  border-bottom:1px solid rgba(255,255,255,.06);
+  position:sticky;top:0;z-index:100;
+  box-shadow:0 4px 30px rgba(0,0,0,.5)
+}
+.header-inner{
+  max-width:1400px;margin:0 auto;padding:6px 10px;
+  display:flex;justify-content:space-between;align-items:center;gap:6px;
+  min-height:var(--header-h)
+}
+.logo-wrap{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.logo-icon{
+  width:clamp(32px,6vw,40px);height:clamp(32px,6vw,40px);
+  background:var(--gradient);border-radius:8px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:clamp(14px,3vw,18px);font-weight:900;color:#02030a
+}
+.logo-text{font-size:clamp(14px,3vw,20px);font-weight:800;background:var(--gradient);-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1.1}
+.logo-sub{font-size:clamp(8px,1.5vw,10px);color:var(--muted);display:block;letter-spacing:1px}
+.header-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wa-badge{
+  display:inline-flex;align-items:center;gap:4px;color:#25D366;font-weight:600;
+  text-decoration:none;background:rgba(37,211,102,.1);padding:6px 10px;
+  border-radius:20px;border:1px solid rgba(37,211,102,.2);
+  font-size:clamp(10px,2vw,12px);min-height:var(--btn-min)
+}
+.wa-badge .wa-txt{display:none}
+.btn-ic{
+  width:var(--btn-min);height:var(--btn-min);display:inline-flex;align-items:center;
+  justify-content:center;border-radius:8px;border:1px solid var(--border);
+  background:var(--surface);color:var(--muted);cursor:pointer;transition:all .2s;font-size:clamp(13px,2.5vw,15px)
+}
+.btn-ic:hover{border-color:var(--accent);color:var(--text);transform:scale(1.05)}
+
+/* ===== TOOLBAR ===== */
+.toolbar{
+  max-width:1400px;margin:10px auto 0;padding:0 10px;
+  display:flex;flex-direction:column;gap:8px
+}
+.srow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.swrap{flex:1;position:relative;min-width:140px;width:100%}
+.swrap i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px;pointer-events:none}
+.swrap input{
+  width:100%;padding:12px 12px 12px 34px;
+  background:rgba(5,8,21,.9);border:1px solid var(--border);
+  border-radius:10px;color:var(--text);font-size:clamp(13px,2.5vw,15px);outline:none;transition:border-color .3s
+}
+.swrap input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,195,255,.15)}
+
+/* ===== FILTER TOGGLE (mobile) ===== */
+.filter-toggle{
+  display:flex;align-items:center;gap:6px;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:10px;padding:8px 14px;cursor:pointer;
+  color:var(--muted);font-size:13px;transition:all .2s;
+  min-height:var(--btn-min);width:100%;justify-content:center
+}
+.filter-toggle:hover,.filter-toggle.active{border-color:var(--accent);color:var(--text)}
+.filter-body{display:none;flex-direction:column;gap:8px;width:100%}
+.filter-body.open{display:flex}
+
+.pfilt{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pfilt label{font-size:11px;color:var(--muted)}
+.pfilt input{
+  flex:1;min-width:80px;padding:10px 8px;
+  background:rgba(5,8,21,.9);border:1px solid var(--border);
+  border-radius:8px;color:var(--text);font-size:13px;outline:none;min-height:var(--btn-min)
+}
+.pfilt input:focus{border-color:var(--accent)}
+.fbtns{display:flex;gap:4px;flex-wrap:wrap}
+.fbtn,.vbtn{
+  padding:10px 14px;border-radius:8px;border:1px solid var(--border);
+  background:var(--surface);color:var(--muted);cursor:pointer;
+  font-size:13px;transition:all .2s;min-height:var(--btn-min);
+  display:inline-flex;align-items:center;justify-content:center;gap:4px
+}
+.fbtn:hover,.vbtn:hover{border-color:var(--accent);color:var(--text)}
+.fbtn.active,.vbtn.active{background:var(--gradient);color:#02030a;border-color:transparent;font-weight:600}
+
+.ctabs{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.ctabs::-webkit-scrollbar{display:none}
+.ctab{
+  padding:8px 16px;border-radius:20px;border:1px solid var(--border);
+  background:transparent;color:var(--muted);cursor:pointer;
+  font-size:clamp(11px,2vw,13px);transition:all .2s;white-space:nowrap;
+  min-height:var(--btn-min);flex-shrink:0
+}
+.ctab:hover{border-color:var(--accent);color:var(--text)}
+.ctab.active{background:var(--gradient);color:#02030a;font-weight:600;border-color:transparent;box-shadow:0 4px 15px rgba(0,195,255,.3)}
+.stats{font-size:clamp(11px,2vw,13px);color:var(--muted);text-align:center;padding:2px}
+
+/* ===== CATALOG GRID ===== */
+.catalog{
+  max-width:1400px;margin:0 auto;padding:0 10px 24px;
+  display:grid;gap:12px
+}
+.grid-view{grid-template-columns:1fr}
+.list-view{grid-template-columns:1fr}
+
+/* ===== CATEGORY DIVIDER ===== */
+.cat-divider{
+  grid-column:1/-1;padding:12px 14px;background:rgba(0,194,255,0.25);
+  border-left:6px solid #00c2ff;font-weight:800;letter-spacing:.14em;
+  text-transform:uppercase;font-size:clamp(12px,2.5vw,15px);
+  border-radius:10px;margin:4px 0 2px;
+  color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.15);
+}
+.cat-divider span{display:block}
+.list-view .cat-divider{width:100%}
+
+/* ===== CARD ===== */
+.card{
+  background:var(--surface);border-radius:var(--radius);
+  border:1px solid var(--border);overflow:hidden;
+  transition:all .3s;display:flex;flex-direction:column;
+  box-shadow:0 4px 20px rgba(0,0,0,.25)
+}
+.card:active{transform:scale(.98)}
+.card:hover{transform:translateY(-3px);box-shadow:0 8px 30px rgba(0,123,255,.12);border-color:rgba(0,195,255,.2)}
+.list-view .card{flex-direction:row}
+.list-view .card .img-wrap{width:140px;min-height:120px;height:auto}
+
+/* ===== IMAGE ===== */
+.img-wrap{
+  position:relative;width:100%;height:clamp(180px,35vw,260px);overflow:hidden;
+  background:linear-gradient(45deg,var(--bg),#0d1b35);
+  display:flex;align-items:center;justify-content:center;cursor:pointer
+}
+.img-wrap img{width:100%;height:100%;object-fit:cover;transition:transform .5s}
+.card:hover .img-wrap img{transform:scale(1.06)}
+.no-img{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+.img-badge{
+  position:absolute;bottom:6px;right:6px;
+  background:rgba(0,0,0,.85);color:var(--accent);
+  font-size:9px;padding:3px 8px;border-radius:4px;pointer-events:none;z-index:2;
+  backdrop-filter:blur(4px)
+}
+
+/* ===== CARD BODY ===== */
+.body{padding:clamp(10px,2.5vw,16px);flex:1;display:flex;flex-direction:column}
+.cat{font-size:clamp(9px,1.8vw,11px);color:var(--accent2);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;font-weight:600}
+.name{
+  font-size:clamp(13px,2.5vw,15px);font-weight:700;line-height:1.4;margin-bottom:8px;
+  color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden
+}
+.pricing{margin-bottom:6px}
+.preg{font-size:clamp(20px,4vw,26px);font-weight:800;color:var(--danger);line-height:1.2}
+.sbadge{
+  display:inline-block;font-size:clamp(9px,1.6vw,11px);padding:3px 10px;
+  border-radius:20px;font-weight:600;margin-bottom:8px;width:fit-content
+}
+.sbadge.avl{background:rgba(40,167,69,.15);color:var(--success);border:1px solid rgba(40,167,69,.2)}
+.sbadge.trs{background:rgba(255,193,7,.15);color:#ffc14b;border:1px solid rgba(255,193,7,.2)}
+.sbadge.spc{background:rgba(255,107,53,.15);color:var(--vip);border:1px solid rgba(255,107,53,.2)}
+
+/* ===== ACTIONS ===== */
+.acts{display:flex;gap:6px;margin-top:auto}
+.acts .b{
+  flex:1;padding:10px 8px;border-radius:10px;border:none;
+  font-size:clamp(12px,2vw,14px);font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  transition:all .2s;text-decoration:none;min-height:var(--btn-min)
+}
+.bwa{background:rgba(37,211,102,.12);color:#25D366;border:1px solid rgba(37,211,102,.15)}
+.bwa:hover{background:rgba(37,211,102,.22)}
+.bdt{background:rgba(0,195,255,.08);color:var(--accent);border:1px solid rgba(0,195,255,.12)}
+.bdt:hover{background:rgba(0,195,255,.18)}
+.bsi{background:rgba(255,255,255,.04);color:var(--muted);border:1px solid var(--border)}
+.bsi:hover{background:rgba(255,255,255,.1)}
+
+/* ===== ADMIN ===== */
+.asec{margin-top:8px;padding:10px;background:rgba(0,0,0,.3);border-radius:8px;border:1px solid rgba(100,80,180,.2);display:none}
+.es-admin .asec{display:block}
+.asec h4{font-size:12px;color:var(--accent);margin-bottom:6px}
+.arow{display:flex;gap:4px}
+.arow input{flex:1;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;outline:none;min-height:40px}
+.arow .b{padding:8px 12px;border-radius:6px;border:none;cursor:pointer;font-size:12px;min-height:40px}
+.bsv{background:rgba(0,200,83,.15);color:var(--success)}
+.bdl{background:rgba(255,75,106,.15);color:var(--danger)}
+
+/* ===== MODALS ===== */
+.overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.88);backdrop-filter:blur(6px);
+  z-index:200;display:none;justify-content:center;align-items:center;padding:0
+}
+.overlay.active{display:flex}
+.mbox{
+  background:var(--surface);border-radius:16px;padding:clamp(16px,4vw,28px);
+  max-width:500px;width:92%;max-height:95vh;overflow-y:auto;
+  border:1px solid var(--border);box-shadow:0 20px 60px rgba(0,0,0,.7);
+  animation:fi .25s ease-out;margin:auto
+}
+@keyframes fi{from{opacity:0;transform:scale(.95) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.mbox h2{font-size:clamp(16px,3vw,20px);color:var(--accent);margin-bottom:8px}
+.mbox .cat{font-size:clamp(10px,2vw,12px)}
+.mbox img{width:100%;max-height:clamp(180px,40vw,300px);object-fit:contain;border-radius:10px;margin:10px 0;cursor:pointer}
+.minfo{display:grid;grid-template-columns:1fr;gap:8px;margin:12px 0}
+.mi{padding:clamp(8px,2vw,12px);background:rgba(0,0,0,.3);border-radius:8px}
+.mi .l{font-size:clamp(10px,1.8vw,12px);color:var(--muted)}
+.mi .v{font-size:clamp(15px,3vw,18px);font-weight:700}
+.mi .v.vip{color:var(--vip)}
+.macts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.macts .b{flex:1;min-width:120px;padding:12px 10px;border-radius:10px;border:none;font-size:clamp(13px,2.5vw,15px);font-weight:600;cursor:pointer;text-decoration:none;text-align:center;transition:all .2s;min-height:var(--btn-min)}
+
+/* ===== VIEWER ===== */
+.voverlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.96);z-index:300;
+  display:none;justify-content:center;align-items:center;cursor:zoom-out;padding:12px
+}
+.voverlay.active{display:flex}
+.voverlay img{max-width:100%;max-height:95vh;object-fit:contain;border-radius:8px}
+
+/* ===== LOGIN ===== */
+.lbox{max-width:380px;width:90%}
+.lbox input{width:100%;padding:12px;background:rgba(5,8,21,.9);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;margin-bottom:12px}
+.lbox input:focus{border-color:var(--accent)}
+.lbox .b{width:100%;padding:14px;border-radius:10px;border:none;background:var(--gradient);color:#02030a;font-weight:700;font-size:15px;cursor:pointer;min-height:var(--btn-min)}
+
+/* ===== TOAST ===== */
+.toast{
+  position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+  padding:12px 20px;border-radius:12px;font-size:clamp(12px,2vw,14px);font-weight:500;
+  z-index:999;opacity:0;transition:all .3s;pointer-events:none;
+  background:var(--surface);border:1px solid var(--border);color:var(--text);
+  white-space:nowrap
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.ok{border-color:var(--success);color:var(--success)}
+.toast.er{border-color:var(--danger);color:var(--danger)}
+
+/* ===== LOADING / EMPTY ===== */
+.loading{text-align:center;padding:clamp(30px,8vw,60px) 16px;grid-column:1/-1}
+.spin{
+  width:clamp(36px,8vw,48px);height:clamp(36px,8vw,48px);
+  border:3px solid rgba(0,195,255,.12);
+  border-top-color:var(--accent);border-radius:50%;
+  animation:sp .7s linear infinite;margin:0 auto 14px
+}
+@keyframes sp{to{transform:rotate(360deg)}}
+.empty{text-align:center;padding:clamp(30px,8vw,60px) 16px;color:var(--muted);grid-column:1/-1}
+.empty i{font-size:clamp(32px,7vw,44px);margin-bottom:12px;opacity:.3}
+.empty h3{font-size:clamp(15px,3vw,18px)}
+
+/* ===== FLOATING WHATSAPP ===== */
+.wfloat{
+  position:fixed;bottom:clamp(16px,4vw,24px);right:clamp(16px,4vw,24px);
+  width:clamp(48px,10vw,58px);height:clamp(48px,10vw,58px);
+  background:#25D366;border-radius:50%;display:flex;align-items:center;
+  justify-content:center;font-size:clamp(22px,5vw,28px);color:#fff;
+  box-shadow:0 4px 20px rgba(37,211,102,.4);z-index:100;
+  transition:all .3s;text-decoration:none;
+  animation:pulse 2s infinite
+}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(37,211,102,.5)}70%{box-shadow:0 0 0 14px rgba(37,211,102,0)}100%{box-shadow:0 0 0 0 rgba(37,211,102,0)}}
+.wfloat:hover{transform:scale(1.1)}
+
+/* ===== RESPONSIVE BREAKPOINTS ===== */
+
+/* 425px+ — Large phones */
+@media(min-width:425px){
+  .header-inner{padding:8px 14px;gap:10px}
+  .grid-view{grid-template-columns:repeat(2,1fr)}
+  .minfo{grid-template-columns:1fr 1fr}
+  .wa-badge .wa-txt{display:inline}
+  .wa-badge{padding:6px 14px}
+  .filter-body{display:flex}
+  .filter-toggle{display:none}
+  .toolbar{padding:0 14px;gap:10px}
+  .catalog{padding:0 14px 28px;gap:14px}
+  .logo-wrap{gap:10px}
+  .toast{white-space:normal}
+}
+
+/* 768px+ — Tablets */
+@media(min-width:768px){
+  .header-inner{padding:10px 24px;gap:16px}
+  .grid-view{grid-template-columns:repeat(3,1fr)}
+  .srow{flex-wrap:nowrap}
+  .swrap{min-width:200px}
+  .pfilt input{min-width:90px}
+  .catalog{gap:16px}
+  .list-view .card .img-wrap{width:180px;min-height:150px}
+  .list-view .cat-divider{width:auto}
+  .logo-icon{border-radius:10px}
+  .fbtn,.vbtn{padding:8px 16px}
+  .ctab{padding:8px 20px}
+  .cat-divider{padding:14px 18px;margin:6px 0 3px}
+  .cat-divider{font-size:15px}
+  .toast{white-space:nowrap}
+}
+
+/* 1024px+ — Laptops */
+@media(min-width:1024px){
+  .header-inner{max-width:1400px}
+  .grid-view{grid-template-columns:repeat(4,1fr)}
+  .toolbar{max-width:1400px;padding:0 24px}
+  .catalog{max-width:1400px;padding:0 24px 30px}
+  .card-min-w{min-width:200px}
+  .filter-body{flex-direction:row;flex-wrap:wrap;align-items:center}
+  .filter-body .pfilt{flex:1}
+  .preg{font-size:24px}
+  .img-wrap{height:220px}
+  .card:hover{transform:translateY(-5px);box-shadow:0 12px 40px rgba(0,123,255,.15)}
+  .macts .b{padding:10px 16px}
+}
+
+/* 1440px+ — Desktop */
+@media(min-width:1440px){
+  .grid-view{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+  .header-inner{padding:12px 32px}
+  .srow{gap:12px}
+  .catalog{gap:18px;padding:0 32px 36px}
+  .card{border-radius:18px}
+  .img-wrap{height:250px}
+  .name{font-size:16px}
+  .preg{font-size:26px}
+  .body{padding:18px}
+  .cat{font-size:11px}
+}
+
+/* 1920px+ — Large screens */
+@media(min-width:1920px){
+  .grid-view{grid-template-columns:repeat(5,1fr)}
+  .header-inner{max-width:1600px;padding:14px 40px}
+  .toolbar{max-width:1600px;padding:0 40px}
+  .catalog{max-width:1600px;padding:0 40px 40px;gap:20px}
+  .img-wrap{height:280px}
+  .preg{font-size:28px}
+}
+
+/* Landscape phones */
+@media(max-height:480px) and (orientation:landscape){
+  header{position:relative}
+  .header-inner{min-height:44px;padding:4px 10px}
+  .img-wrap{height:120px}
+  .loading{padding:20px}
+}
+
+/* Reduced motion */
+@media(prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="logo-wrap">
+      <div class="logo-icon">TF</div>
+      <div>
+        <div class="logo-text">TRIFUSION</div>
+        <span class="logo-sub">TECHNOLOGIES</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <a href="https://wa.me/18298725163" class="wa-badge" target="_blank"><i class="fab fa-whatsapp"></i><span class="wa-txt"> 829-872-5163</span></a>
+      <button class="btn-ic" id="btnRefresh" title="Actualizar"><i class="fas fa-sync"></i></button>
+      <button class="btn-ic" id="btnAdmin" title="Admin"><i class="fas fa-user-cog"></i></button>
+    </div>
+  </div>
+</header>
+
+<div class="toolbar">
+  <div class="srow">
+    <div class="swrap"><i class="fas fa-search"></i><input type="text" id="searchInput" placeholder="Buscar modelo..."></div>
+    <button class="vbtn active" id="btnGv" title="Cuadrícula"><i class="fas fa-th"></i></button>
+    <button class="vbtn" id="btnLv" title="Lista"><i class="fas fa-list"></i></button>
+  </div>
+  <button class="filter-toggle" id="filterToggle"><i class="fas fa-sliders-h"></i> Filtros <span id="filterCount"></span><i class="fas fa-chevron-down"></i></button>
+  <div class="filter-body open" id="filterBody">
+    <div class="pfilt"><input type="number" id="priceMin" placeholder="Min $"><input type="number" id="priceMax" placeholder="Max $"></div>
+    <div class="fbtns">
+      <button class="fbtn active" data-f="all">Todos</button>
+      <button class="fbtn" data-f="transito">Tránsito</button>
+    </div>
+  </div>
+  <div class="ctabs" id="ctabs"></div>
+  <div class="stats" id="stats">Cargando...</div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<div class="overlay" id="loginModal"><div class="mbox lbox">
+  <h2><i class="fas fa-user-shield"></i> Admin</h2>
+  <input type="email" id="adminEmail" placeholder="Correo">
+  <input type="password" id="adminPassword" placeholder="Contraseña">
+  <button class="b" id="submitLogin">Ingresar</button>
+</div></div>
+
+<div class="voverlay" id="voverlay"><img id="vimg" src="" alt=""></div>
+
+<div class="overlay" id="detailModal"><div class="mbox" id="modalBody"></div></div>
+
+<div class="catalog grid-view" id="catalog"><div class="loading"><div class="spin"></div>Cargando...</div></div>
+
+<a href="https://wa.me/18298725163" class="wfloat" target="_blank"><i class="fab fa-whatsapp"></i></a>
+
+<script>
+// ===== FIREBASE =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDlOJqBgd-8KqUT-Y94lsma5W8T79PsPjM",
+  authDomain: "trifusion-cotizador.firebaseapp.com",
+  projectId: "trifusion-cotizador",
+  storageBucket: "trifusion-cotizador.firebasestorage.app",
+  messagingSenderId: "407374211882",
+  appId: "1:407374211882:web:b692792ccc39c8d48f4c53"
+};
+if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+const SHEET_ID = "1EtOwxNRGq0WFgGaRXtJgibUqzxIgcAUeRkJlr1wPsLc";
+const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`;
+
+let allProducts = [], categories = [], esAdmin = false, imageCache = {};
+let sheetImgMap = {};
+let currentView = 'grid', activeCategory = 'all', refreshTimer = null;
+
+function limpiarEmojis(t) { return t.replace(/[\u{1F300}-\u{1FAFF}]/gu,'').trim(); }
+function fmt(n) { return '$'+n.toLocaleString('es-DO'); }
+function huella(n) {
+  return n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[\u{1F300}-\u{1FAFF}]/gu,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+}
+function modelForSearch(p) { return p.modelo.replace(/\(.*$/,'').trim(); }
+
+function toast(msg, type) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.className='toast '+(type||'');
+  t.classList.add('show'); clearTimeout(t._timer);
+  t._timer=setTimeout(()=>t.classList.remove('show'), 2800);
+}
+
+function openDuckDuckGo(p) {
+  window.open('https://duckduckgo.com/?q='+encodeURIComponent(modelForSearch(p)+' '+p.category)+'&iax=images&ia=images','_blank');
+}
+
+function openViewer(src) {
+  document.getElementById('vimg').src=src;
+  document.getElementById('voverlay').classList.add('active');
+}
+document.getElementById('voverlay').addEventListener('click',()=>{
+  document.getElementById('voverlay').classList.remove('active');
+  document.getElementById('vimg').src='';
+});
+
+function parsePrice(s) {
+  if (!s) return 0;
+  const n = parseInt(s.replace(/[^0-9]/g, ''), 10);
+  return isNaN(n) ? 0 : n;
+}
+
+function esCategoria(row) {
+  const filled=row.filter(c=>(c||'').trim()!=='');
+  if (filled.length!==1) return false;
+  const t=filled[0].trim();
+  if (/\d/.test(t)||t.length>15||t.toUpperCase().includes('TRANSITO')||t.toUpperCase().includes('NOTAS')) return false;
+  return true;
+}
+
+// ===== FETCH IMAGES FROM SHEET VIA JSONP (SHEETS API) =====
+// Usa JSONP (<script> tag) para evitar CORS.
+// La Sheets API v4 soporta callback JSONP con ?callback=fnName
+const GOOGLE_API_KEY = 'AIzaSyABDYfO2QAc2U2teSXeRfktO5bKW55qmkE';
+
+function fetchSheetImages() {
+  return new Promise((resolve) => {
+    const map = {};
+    const callbackName = '_sheetCB_' + Date.now();
+    const fields = 'sheets.data.rowData.values(hyperlink,formattedValue,userEnteredValue)';
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=${encodeURIComponent(fields)}&key=${GOOGLE_API_KEY}&callback=${callbackName}`;
+
+    window[callbackName] = function(data) {
+      const script = document.getElementById(callbackName);
+      if (script) script.remove();
+      delete window[callbackName];
+      if (data && !data.error && data.sheets) {
+        for (const sheet of data.sheets) {
+          for (const row of (sheet.data?.[0]?.rowData || [])) {
+            const cells = row.values || [];
+            const modelo = cells[2]?.formattedValue || '';
+            if (!modelo.trim()) continue;
+            let linkUrl = cells[2]?.hyperlink || '';
+            if (!linkUrl) {
+              const fv = cells[2]?.userEnteredValue?.formulaValue || '';
+              const m = fv.match(/=HYPERLINK\(\s*"([^"]+)"\s*,/);
+              if (m) linkUrl = m[1];
+            }
+            if (linkUrl && linkUrl.includes('drive.google.com')) {
+              const h = huella(modelo);
+              const fileId = linkUrl.match(/\/d\/([^\/]+)\//)?.[1];
+              if (fileId && !map[h]) map[h] = `https://lh3.googleusercontent.com/d/${fileId}`;
+            }
+          }
+        }
+      }
+      if (Object.keys(map).length > 0) console.log('📊', Object.keys(map).length, 'imágenes del Sheet');
+      else console.warn('No se encontraron imágenes en el Sheet');
+      resolve(map);
+    };
+
+    const script = document.createElement('script');
+    script.id = callbackName;
+    script.src = url;
+    script.onerror = () => {
+      script.remove();
+      delete window[callbackName];
+      console.warn('JSONP falló, intentando CORS proxy...');
+      fetchSheetImagesFallback(resolve);
+    };
+    setTimeout(() => {
+      if (window[callbackName]) {
+        script.remove();
+        delete window[callbackName];
+        console.warn('JSONP timeout, intentando CORS proxy...');
+        fetchSheetImagesFallback(resolve);
+      }
+    }, 8000);
+    document.head.appendChild(script);
+  });
+}
+
+async function fetchSheetImagesFallback(resolve) {
+  const map = {};
+  try {
+    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent('https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit?gid=0')}`;
+    const resp = await fetch(proxyUrl, { signal: AbortSignal.timeout(6000) });
+    if (resp.ok) {
+      const html = await resp.text();
+      const s = html.indexOf('var bootstrapData = ');
+      if (s !== -1) {
+        const e = html.indexOf(';', s);
+        const data = JSON.parse(html.substring(s + 'var bootstrapData = '.length, e));
+        for (const chunk of (data?.changes?.firstchunk || [])) {
+          if (!Array.isArray(chunk) || chunk.length < 2) continue;
+          try { extractLinks(JSON.parse(chunk[1]), map); } catch(e2) {}
+        }
+      }
+    }
+  } catch(e) {}
+  if (Object.keys(map).length === 0) console.warn('No se pudieron obtener imágenes del Sheet');
+  resolve(map);
+}
+
+function extractLinks(obj, map) {
+  if (!obj || typeof obj !== 'object') return;
+  if (Array.isArray(obj)) { obj.forEach(v => extractLinks(v, map)); return; }
+  if (obj['24'] && typeof obj['24'] === 'string' && obj['24'].includes('drive.google.com')) {
+    const val = obj['3'];
+    let name = '';
+    if (Array.isArray(val) && val[0] === 2) name = val[1];
+    else if (typeof val === 'string') name = val;
+    if (name) {
+      const h = huella(name);
+      const fileId = obj['24'].match(/\/d\/([^\/]+)\//)?.[1];
+      if (fileId && !map[h]) map[h] = 'https://lh3.googleusercontent.com/d/' + fileId;
+    }
+  }
+  for (const key of Object.keys(obj)) extractLinks(obj[key], map);
+}
+
+// ===== LOAD IMAGES FROM FIRESTORE =====
+async function loadFirebaseImages() {
+  try {
+    const snap = await db.collection('products').get();
+    const cache = {};
+    snap.forEach(doc => {
+      const d = doc.data();
+      if (d.huella && d.imageUrl && d.imageUrl.startsWith('http')) cache[d.huella] = d.imageUrl;
+    });
+    return cache;
+  } catch(e) {
+    console.warn('Firestore error:', e);
+    return {};
+  }
+}
+
+// ===== PARSE CSV PRODUCTS =====
+function parseProducts(data) {
+  const products = [];
+  let currentCategory = 'General';
+  data.forEach((row, idx) => {
+    const emoji = (row[0]||'').trim();
+    const modelo = (row[2]||'').trim();
+    const precioStr = (row[3]||'').trim();
+    if (esCategoria(row)) { currentCategory = limpiarEmojis(row.find(c=>(c||'').trim())||''); return; }
+    if (!modelo || !precioStr) return;
+    const isTransito = precioStr.toUpperCase().includes('TRANSITO');
+    const baseNum = isTransito ? 0 : parsePrice(precioStr);
+    if (baseNum === 0) return;
+    const calcPrice = baseNum > 0 ? Math.floor(baseNum * 1.25) : 0;
+    const nameRaw = emoji ? emoji+' '+modelo : modelo;
+    const h = huella(nameRaw);
+    const imgUrl = sheetImgMap[h] || imageCache[h] || '';
+    products.push({
+      emoji, modelo, name: nameRaw, nameClean: limpiarEmojis(modelo),
+      category: currentCategory, precio: calcPrice,
+      isTransito, hasPrecio: baseNum > 0,
+      huella: h, imageUrl: imgUrl,
+    });
+  });
+  return products;
+}
+
+function detectCategories(products) {
+  return ['all', ...new Set(products.map(p=>p.category))];
+}
+
+function renderTabs(cats) {
+  document.getElementById('ctabs').innerHTML = cats.map(c =>
+    `<button class="ctab ${c===activeCategory?'active':''}" data-c="${c}">${c==='all'?'📋 Todos':c}</button>`
+  ).join('');
+  document.querySelectorAll('.ctab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.ctab').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active'); activeCategory=btn.dataset.c; filter();
+    });
+  });
+}
+
+function waText(p) {
+  let msg = `Hola, me interesa: ${p.nameClean}`;
+  if (p.precio > 0) msg += ` ($${p.precio.toLocaleString('es-DO')})`;
+  return encodeURIComponent(msg);
+}
+
+function openDetail(p) {
+  const hasP = p.precio > 0;
+  const wa = `https://wa.me/18298725163?text=${waText(p)}`;
+  const img = p.imageUrl ? `<img src="${p.imageUrl}" alt="${p.name}" referrerpolicy="no-referrer" style="cursor:pointer">` : '<div style="text-align:center;padding:24px;color:var(--muted)">📷 Sin imagen</div>';
+  document.getElementById('modalBody').innerHTML = `
+    <span class="cat">${p.category}</span><h2>${p.name}</h2>
+    ${img}
+    <div class="minfo">
+      ${hasP?`<div class="mi"><div class="l">Precio</div><div class="v">${fmt(p.precio)}</div></div>`:''}
+      <div class="mi"><div class="l">Estado</div><div class="v">${p.isTransito?'🔄 Tránsito':'✅ Disponible'}</div></div>
+      <div class="mi"><div class="l">Categoría</div><div class="v">${p.category}</div></div>
+    </div>
+    <div class="macts">
+      <a class="b bwa" href="${wa}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> Cotizar</a>
+      <button class="b bsi" onclick="openDuckDuckGo(allProducts.find(x=>x.huella==='${p.huella}'))">🔍 Imagen</button>
+    </div>`;
+  const mi = document.getElementById('modalBody').querySelector('img');
+  if (mi) mi.addEventListener('click', () => openViewer(p.imageUrl));
+  document.getElementById('detailModal').classList.add('active');
+}
+
+function createCard(p) {
+  const isLV = currentView === 'list';
+  const d = document.createElement('div');
+  d.className = 'card' + (isLV ? ' list-view' : '');
+  const hasImg = !!p.imageUrl;
+  const isSheet = hasImg && !!sheetImgMap[p.huella] && p.imageUrl === sheetImgMap[p.huella];
+  const hasP = p.precio > 0;
+  const sl = p.isTransito ? 'trs' : 'avl';
+  const st = p.isTransito ? '🔄 Tránsito' : '✅ Disponible';
+
+  let ih;
+  if (hasImg) {
+    ih = `<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">${!isSheet?'<div class="img-badge">📊 Sheet</div>':''}`;
+  } else {
+    ih = `<div class="no-img"><div style="font-size:28px">📷</div>Sin imagen</div>`;
+  }
+
+  d.innerHTML = `
+    <div class="img-wrap">${ih}</div>
+    <div class="body">
+      <div class="cat">${p.category}</div>
+      <div class="name">${p.name}</div>
+      <div class="pricing">
+        ${hasP?`<div class="preg">${fmt(p.precio)}</div>`:''}
+      </div>
+      <span class="sbadge ${sl}">${st}</span>
+      <div class="acts">
+        <a class="b bwa" href="https://wa.me/18298725163?text=${waText(p)}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>
+        <button class="b bdt dt-btn">Detalles</button>
+        <button class="b bsi si-btn">🔍</button>
+      </div>
+      ${esAdmin?`
+        <div class="asec">
+          <h4>📸 Imagen</h4>
+          <div class="arow">
+            <input type="text" class="iinput" placeholder="URL..." value="${p.imageUrl}">
+            <button class="b bsv sv-btn">💾</button>
+            ${hasImg?`<button class="b bdl dl-btn">🗑️</button>`:''}
+          </div>
+        </div>`:''}
+    </div>`;
+
+  d.querySelector('.img-wrap').addEventListener('click', () => { if(hasImg) openViewer(p.imageUrl); else openDuckDuckGo(p); });
+  d.querySelector('.dt-btn').addEventListener('click', () => openDetail(p));
+  d.querySelector('.si-btn').addEventListener('click', () => openDuckDuckGo(p));
+
+  if (esAdmin) {
+    const sv = d.querySelector('.sv-btn');
+    const dl = d.querySelector('.dl-btn');
+    const inp = d.querySelector('.iinput');
+    if (sv) sv.addEventListener('click', async () => {
+      const url = inp.value.trim();
+      if (!url) { toast('Ingresa una URL','er'); return; }
+      if (!url.startsWith('http://') && !url.startsWith('https://')) { toast('URL debe comenzar con http:// o https://','er'); return; }
+      try {
+        if (imageCache[p.huella]) {
+          const snap = await db.collection('products').where('huella','==',p.huella).get();
+          if (!snap.empty) await db.collection('products').doc(snap.docs[0].id).update({imageUrl:url,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+        } else {
+          await db.collection('products').add({huella:p.huella,imageUrl:url,nombreOriginal:p.name,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+        }
+        toast(`Guardada: ${p.nameClean}`);
+        imageCache = await loadFirebaseImages();
+        p.imageUrl = url; filter();
+      } catch(e) { toast('Error: '+e.message,'er'); }
+    });
+    if (dl) dl.addEventListener('click', async () => {
+      try {
+        const snap = await db.collection('products').where('huella','==',p.huella).get();
+        if (!snap.empty) await db.collection('products').doc(snap.docs[0].id).update({imageUrl:firebase.firestore.FieldValue.delete(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+        toast('Imagen eliminada');
+        imageCache = await loadFirebaseImages();
+        p.imageUrl = sheetImgMap[p.huella] || imageCache[p.huella] || ''; filter();
+      } catch(e) { toast('Error: '+e.message,'er'); }
+    });
+  }
+  return d;
+}
+
+function render(products) {
+  const container = document.getElementById('catalog');
+  const isLV = currentView === 'list';
+  container.className = `catalog ${isLV?'list-view':'grid-view'}`;
+  if (products.length === 0) {
+    container.innerHTML = '<div class="empty"><i class="fas fa-inbox"></i><h3>No se encontraron productos</h3></div>';
+    document.getElementById('stats').textContent = '0 productos';
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  let lastCategory = null;
+  products.forEach(p => {
+    if (activeCategory === 'all' && p.category !== lastCategory) {
+      const cd = document.createElement('div');
+      cd.className = 'cat-divider';
+      cd.innerHTML = `<span>${p.category}</span>`;
+      frag.appendChild(cd);
+      lastCategory = p.category;
+    }
+    frag.appendChild(createCard(p));
+  });
+  container.innerHTML = '';
+  container.appendChild(frag);
+  document.getElementById('stats').innerHTML = `<strong>${products.length}</strong> de <strong>${allProducts.length}</strong> productos`;
+}
+
+function filter() {
+  let f = [...allProducts];
+  if (activeCategory !== 'all') f = f.filter(p => p.category === activeCategory);
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  if (q) f = f.filter(p => p.name.toLowerCase().includes(q) || p.modelo.toLowerCase().includes(q));
+  const af = document.querySelector('.fbtn.active');
+  const ft = af ? af.dataset.f : 'all';
+  if (ft === 'transito') f = f.filter(p => p.isTransito);
+  const mn = parseFloat(document.getElementById('priceMin').value) || 0;
+  const mx = parseFloat(document.getElementById('priceMax').value) || 0;
+  if (mn > 0) f = f.filter(p => p.precio >= mn);
+  if (mx > 0) f = f.filter(p => p.precio <= mx);
+  render(f);
+}
+
+async function loadCatalog() {
+  const firstLoad = allProducts.length === 0;
+  if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="loading"><div class="spin"></div>Cargando...</div>';
+  try {
+    const [cache, sheetMap, csvResp] = await Promise.all([
+      loadFirebaseImages().catch(() => ({})),
+      fetchSheetImages().catch(() => ({})),
+      fetch(CSV_URL).catch(() => null),
+    ]);
+    imageCache = cache;
+    if (sheetMap && Object.keys(sheetMap).length > 0) sheetImgMap = sheetMap;
+    if (!csvResp || !csvResp.ok) throw new Error('CSV no disponible');
+    const csv = await csvResp.text();
+    Papa.parse(csv, {
+      skipEmptyLines: true,
+      complete: (results) => {
+        allProducts = parseProducts(results.data);
+        categories = detectCategories(allProducts);
+        renderTabs(categories);
+        filter();
+        const sheetCount = Object.keys(sheetImgMap).length;
+        document.getElementById('stats').textContent = `${allProducts.length} productos | 📊 ${sheetCount} imágenes del Sheet`;
+      },
+      error: () => {}
+    });
+  } catch(e) {
+    console.warn('Refresh falló, manteniendo datos anteriores:', e.message);
+    if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="empty"><h3>Error de conexión. Recarga la página.</h3></div>';
+  }
+}
+
+function startAutoRefresh() {
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(() => { loadCatalog(); }, 120000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') loadCatalog();
+  });
+}
+
+// Events
+document.getElementById('btnAdmin').addEventListener('click', () => document.getElementById('loginModal').classList.toggle('active'));
+document.getElementById('submitLogin').addEventListener('click', () => {
+  const e = document.getElementById('adminEmail').value.trim();
+  const p = document.getElementById('adminPassword').value.trim();
+  if (!e||!p) { toast('Completa los campos','er'); return; }
+  auth.signInWithEmailAndPassword(e, p).catch(er => toast('Error: '+er.message,'er'));
+});
+document.getElementById('btnRefresh').addEventListener('click', () => { loadCatalog(); toast('Actualizado','ok'); });
+auth.onAuthStateChanged(user => {
+  esAdmin = !!user;
+  document.getElementById('btnAdmin').innerHTML = esAdmin ? '<i class="fas fa-check"></i>' : '<i class="fas fa-user-cog"></i>';
+  if (user) { toast('Admin conectado','ok'); filter(); }
+});
+
+document.getElementById('btnGv').addEventListener('click', () => {
+  document.getElementById('btnGv').classList.add('active'); document.getElementById('btnLv').classList.remove('active');
+  currentView = 'grid'; filter();
+});
+document.getElementById('btnLv').addEventListener('click', () => {
+  document.getElementById('btnLv').classList.add('active'); document.getElementById('btnGv').classList.remove('active');
+  currentView = 'list'; filter();
+});
+document.querySelectorAll('.fbtn').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.fbtn').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active'); filter();
+}));
+document.getElementById('filterToggle').addEventListener('click', () => {
+  document.getElementById('filterBody').classList.toggle('open');
+  document.getElementById('filterToggle').classList.toggle('active');
+});
+document.getElementById('searchInput').addEventListener('input', filter);
+document.getElementById('priceMin').addEventListener('input', filter);
+document.getElementById('priceMax').addEventListener('input', filter);
+document.getElementById('detailModal').addEventListener('click', function(e) { if (e.target === this) this.classList.remove('active'); });
+
+// Init
+loadCatalog();
+startAutoRefresh();
+</script>
+</body>
+</html>
