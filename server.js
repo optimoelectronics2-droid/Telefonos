@@ -28,6 +28,13 @@ http.createServer((req, res) => {
     });
     res.end(data);
   });
+}).on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`ERROR: El puerto ${PORT} ya esta en uso.`);
+    console.error('Cierra el otro proceso (o cambia PORT en server.js) y vuelve a intentar.');
+  } else {
+    console.error('ERROR del servidor:', e.message);
+  }
 }).listen(PORT, () => {
   console.log(`Servidor en http://localhost:${PORT}`);
 });

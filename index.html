@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trifusion — Catálogo</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <style>
 :root {
   --bg: #050712; --surface: #101624; --surface2: #1a223a;
@@ -444,14 +444,18 @@ if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
 
-const SHEET_ID = "1EtOwxNRGq0WFgGaRXtJgibUqzxIgcAUeRkJlr1wPsLc";
-const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`;
+// ===== FUENTE DE DATOS: ydctechnology.com/precios =====
+const API_BASE = 'https://ydctechnology.com/api/';
+const API_URL = `${API_BASE}getPrecios2?visible=1`;
+const IMG_BASE = 'https://ydctechnology.com/public';
+const MARKUP = 1.25; // mismo porcentaje que antes: +25% sobre cada precio
+const REFRESH_MS = 30000; // sincronización en tiempo real
+
+function applyMarkup(v) { return Math.round(v * MARKUP); }
 
 let allProducts = [], categories = [], esAdmin = false, imageCache = {};
-let sheetImgMap = {};
 let currentView = 'grid', activeCategory = 'all', refreshTimer = null;
 
-function limpiarEmojis(t) { return t.replace(/[\u{1F300}-\u{1FAFF}]/gu,'').trim(); }
 function fmt(n) { return '$'+n.toLocaleString('es-DO'); }
 function huella(n) {
   return n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -479,121 +483,6 @@ document.getElementById('voverlay').addEventListener('click',()=>{
   document.getElementById('vimg').src='';
 });
 
-function parsePrice(s) {
-  if (!s) return 0;
-  const n = parseInt(s.replace(/[^0-9]/g, ''), 10);
-  return isNaN(n) ? 0 : n;
-}
-
-function esCategoria(row) {
-  const filled=row.filter(c=>(c||'').trim()!=='');
-  if (filled.length!==1) return false;
-  const t=filled[0].trim();
-  if (/\d/.test(t)||t.length>15||t.toUpperCase().includes('TRANSITO')||t.toUpperCase().includes('NOTAS')) return false;
-  return true;
-}
-
-// ===== FETCH IMAGES FROM SHEET VIA JSONP (SHEETS API) =====
-// Usa JSONP (<script> tag) para evitar CORS.
-// La Sheets API v4 soporta callback JSONP con ?callback=fnName
-const GOOGLE_API_KEY = 'AIzaSyABDYfO2QAc2U2teSXeRfktO5bKW55qmkE';
-
-function fetchSheetImages() {
-  return new Promise((resolve) => {
-    const map = {};
-    const callbackName = '_sheetCB_' + Date.now();
-    const fields = 'sheets.data.rowData.values(hyperlink,formattedValue,userEnteredValue)';
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=${encodeURIComponent(fields)}&key=${GOOGLE_API_KEY}&callback=${callbackName}`;
-
-    window[callbackName] = function(data) {
-      const script = document.getElementById(callbackName);
-      if (script) script.remove();
-      delete window[callbackName];
-      if (data && !data.error && data.sheets) {
-        for (const sheet of data.sheets) {
-          for (const row of (sheet.data?.[0]?.rowData || [])) {
-            const cells = row.values || [];
-            const modelo = cells[2]?.formattedValue || '';
-            if (!modelo.trim()) continue;
-            let linkUrl = cells[2]?.hyperlink || '';
-            if (!linkUrl) {
-              const fv = cells[2]?.userEnteredValue?.formulaValue || '';
-              const m = fv.match(/=HYPERLINK\(\s*"([^"]+)"\s*,/);
-              if (m) linkUrl = m[1];
-            }
-            if (linkUrl && linkUrl.includes('drive.google.com')) {
-              const h = huella(modelo);
-              const fileId = linkUrl.match(/\/d\/([^\/]+)\//)?.[1];
-              if (fileId && !map[h]) map[h] = `https://lh3.googleusercontent.com/d/${fileId}`;
-            }
-          }
-        }
-      }
-      if (Object.keys(map).length > 0) console.log('📊', Object.keys(map).length, 'imágenes del Sheet');
-      else console.warn('No se encontraron imágenes en el Sheet');
-      resolve(map);
-    };
-
-    const script = document.createElement('script');
-    script.id = callbackName;
-    script.src = url;
-    script.onerror = () => {
-      script.remove();
-      delete window[callbackName];
-      console.warn('JSONP falló, intentando CORS proxy...');
-      fetchSheetImagesFallback(resolve);
-    };
-    setTimeout(() => {
-      if (window[callbackName]) {
-        script.remove();
-        delete window[callbackName];
-        console.warn('JSONP timeout, intentando CORS proxy...');
-        fetchSheetImagesFallback(resolve);
-      }
-    }, 8000);
-    document.head.appendChild(script);
-  });
-}
-
-async function fetchSheetImagesFallback(resolve) {
-  const map = {};
-  try {
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent('https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit?gid=0')}`;
-    const resp = await fetch(proxyUrl, { signal: AbortSignal.timeout(6000) });
-    if (resp.ok) {
-      const html = await resp.text();
-      const s = html.indexOf('var bootstrapData = ');
-      if (s !== -1) {
-        const e = html.indexOf(';', s);
-        const data = JSON.parse(html.substring(s + 'var bootstrapData = '.length, e));
-        for (const chunk of (data?.changes?.firstchunk || [])) {
-          if (!Array.isArray(chunk) || chunk.length < 2) continue;
-          try { extractLinks(JSON.parse(chunk[1]), map); } catch(e2) {}
-        }
-      }
-    }
-  } catch(e) {}
-  if (Object.keys(map).length === 0) console.warn('No se pudieron obtener imágenes del Sheet');
-  resolve(map);
-}
-
-function extractLinks(obj, map) {
-  if (!obj || typeof obj !== 'object') return;
-  if (Array.isArray(obj)) { obj.forEach(v => extractLinks(v, map)); return; }
-  if (obj['24'] && typeof obj['24'] === 'string' && obj['24'].includes('drive.google.com')) {
-    const val = obj['3'];
-    let name = '';
-    if (Array.isArray(val) && val[0] === 2) name = val[1];
-    else if (typeof val === 'string') name = val;
-    if (name) {
-      const h = huella(name);
-      const fileId = obj['24'].match(/\/d\/([^\/]+)\//)?.[1];
-      if (fileId && !map[h]) map[h] = 'https://lh3.googleusercontent.com/d/' + fileId;
-    }
-  }
-  for (const key of Object.keys(obj)) extractLinks(obj[key], map);
-}
-
 // ===== LOAD IMAGES FROM FIRESTORE =====
 async function loadFirebaseImages() {
   try {
@@ -610,31 +499,48 @@ async function loadFirebaseImages() {
   }
 }
 
-// ===== PARSE CSV PRODUCTS =====
-function parseProducts(data) {
+// ===== PARSE PRODUCTS FROM YDC API =====
+function imageFromFoto(urlFoto) {
+  const u = (urlFoto || '').trim();
+  if (!u) return '';
+  return u.startsWith('https') ? u : IMG_BASE + u;
+}
+
+function parseProducts(catalogo) {
   const products = [];
-  let currentCategory = 'General';
-  data.forEach((row, idx) => {
-    const emoji = (row[0]||'').trim();
-    const modelo = (row[2]||'').trim();
-    const precioStr = (row[3]||'').trim();
-    if (esCategoria(row)) { currentCategory = limpiarEmojis(row.find(c=>(c||'').trim())||''); return; }
-    if (!modelo || !precioStr) return;
-    const isTransito = precioStr.toUpperCase().includes('TRANSITO');
-    const baseNum = isTransito ? 0 : parsePrice(precioStr);
-    if (baseNum === 0) return;
-    const calcPrice = baseNum > 0 ? Math.floor(baseNum * 1.25) : 0;
-    const nameRaw = emoji ? emoji+' '+modelo : modelo;
-    const h = huella(nameRaw);
-    const imgUrl = sheetImgMap[h] || imageCache[h] || '';
-    products.push({
-      emoji, modelo, name: nameRaw, nameClean: limpiarEmojis(modelo),
-      category: currentCategory, precio: calcPrice,
-      isTransito, hasPrecio: baseNum > 0,
-      huella: h, imageUrl: imgUrl,
+  (catalogo || []).forEach(cat => {
+    (cat.productos || []).forEach(p => {
+      const name = (p.descripcion || '').trim();
+      if (!name) return;
+      const isTransito = String(p.isEnCaminoPrecios) === '1';
+      const precio = parseFloat(p.precio) || 0;
+      const h = huella(name);
+      const baseImg = imageFromFoto(p.urlFoto);
+      products.push({
+        emoji: '', modelo: name, name, nameClean: name,
+        category: cat.descripcion, precio: applyMarkup(precio),
+        isTransito, hasPrecio: precio > 0,
+        huella: h, imageUrl: imageCache[h] || baseImg,
+        raw: p,
+      });
     });
   });
   return products;
+}
+
+// Completa precios faltantes (getPreciosArticuloKaptas2) — equivale a "expandir" en la web original
+async function fillMissingPrices(products) {
+  const missing = products.filter(p => !p.hasPrecio && p.raw && p.raw.idsubartic);
+  await Promise.all(missing.map(async p => {
+    try {
+      const resp = await fetch(`${API_BASE}getPreciosArticuloKaptas2?idSubArticulo=${p.raw.idsubartic}`, { signal: AbortSignal.timeout(8000) });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const pr = data && data.preciosArticulo;
+      const v = pr ? (parseFloat(pr.precio1) || 0) : 0;
+      if (v > 0) { p.precio = applyMarkup(v); p.hasPrecio = true; }
+    } catch(e) {}
+  }));
 }
 
 function detectCategories(products) {
@@ -685,14 +591,13 @@ function createCard(p) {
   const d = document.createElement('div');
   d.className = 'card' + (isLV ? ' list-view' : '');
   const hasImg = !!p.imageUrl;
-  const isSheet = hasImg && !!sheetImgMap[p.huella] && p.imageUrl === sheetImgMap[p.huella];
   const hasP = p.precio > 0;
   const sl = p.isTransito ? 'trs' : 'avl';
   const st = p.isTransito ? '🔄 Tránsito' : '✅ Disponible';
 
   let ih;
   if (hasImg) {
-    ih = `<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">${!isSheet?'<div class="img-badge">📊 Sheet</div>':''}`;
+    ih = `<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`;
   } else {
     ih = `<div class="no-img"><div style="font-size:28px">📷</div>Sin imagen</div>`;
   }
@@ -703,7 +608,7 @@ function createCard(p) {
       <div class="cat">${p.category}</div>
       <div class="name">${p.name}</div>
       <div class="pricing">
-        ${hasP?`<div class="preg">${fmt(p.precio)}</div>`:''}
+        ${hasP?`<div class="preg">${fmt(p.precio)}</div>`:'<div class="preg" style="font-size:clamp(14px,2.5vw,16px);color:var(--muted)">Consultar</div>'}
       </div>
       <span class="sbadge ${sl}">${st}</span>
       <div class="acts">
@@ -723,6 +628,14 @@ function createCard(p) {
     </div>`;
 
   d.querySelector('.img-wrap').addEventListener('click', () => { if(hasImg) openViewer(p.imageUrl); else openDuckDuckGo(p); });
+  const cardImg = d.querySelector('.img-wrap img');
+  if (cardImg) cardImg.addEventListener('error', () => {
+    if (cardImg.dataset.retried) return;
+    cardImg.dataset.retried = '1';
+    setTimeout(() => {
+      cardImg.src = p.imageUrl + (p.imageUrl.includes('?') ? '&' : '?') + '_r=' + Date.now();
+    }, 1000);
+  });
   d.querySelector('.dt-btn').addEventListener('click', () => openDetail(p));
   d.querySelector('.si-btn').addEventListener('click', () => openDuckDuckGo(p));
 
@@ -752,7 +665,7 @@ function createCard(p) {
         if (!snap.empty) await db.collection('products').doc(snap.docs[0].id).update({imageUrl:firebase.firestore.FieldValue.delete(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         toast('Imagen eliminada');
         imageCache = await loadFirebaseImages();
-        p.imageUrl = sheetImgMap[p.huella] || imageCache[p.huella] || ''; filter();
+        p.imageUrl = imageCache[p.huella] || imageFromFoto(p.raw && p.raw.urlFoto) || ''; filter();
       } catch(e) { toast('Error: '+e.message,'er'); }
     });
   }
@@ -789,7 +702,7 @@ function filter() {
   let f = [...allProducts];
   if (activeCategory !== 'all') f = f.filter(p => p.category === activeCategory);
   const q = document.getElementById('searchInput').value.trim().toLowerCase();
-  if (q) f = f.filter(p => p.name.toLowerCase().includes(q) || p.modelo.toLowerCase().includes(q));
+  if (q) f = f.filter(p => p.name.toLowerCase().includes(q) || p.modelo.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
   const af = document.querySelector('.fbtn.active');
   const ft = af ? af.dataset.f : 'all';
   if (ft === 'transito') f = f.filter(p => p.isTransito);
@@ -804,27 +717,20 @@ async function loadCatalog() {
   const firstLoad = allProducts.length === 0;
   if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="loading"><div class="spin"></div>Cargando...</div>';
   try {
-    const [cache, sheetMap, csvResp] = await Promise.all([
+    const [cache, resp] = await Promise.all([
       loadFirebaseImages().catch(() => ({})),
-      fetchSheetImages().catch(() => ({})),
-      fetch(CSV_URL).catch(() => null),
+      fetch(API_URL, { signal: AbortSignal.timeout(15000) }).catch(() => null),
     ]);
     imageCache = cache;
-    if (sheetMap && Object.keys(sheetMap).length > 0) sheetImgMap = sheetMap;
-    if (!csvResp || !csvResp.ok) throw new Error('CSV no disponible');
-    const csv = await csvResp.text();
-    Papa.parse(csv, {
-      skipEmptyLines: true,
-      complete: (results) => {
-        allProducts = parseProducts(results.data);
-        categories = detectCategories(allProducts);
-        renderTabs(categories);
-        filter();
-        const sheetCount = Object.keys(sheetImgMap).length;
-        document.getElementById('stats').textContent = `${allProducts.length} productos | 📊 ${sheetCount} imágenes del Sheet`;
-      },
-      error: () => {}
-    });
+    if (!resp || !resp.ok) throw new Error('API no disponible');
+    const data = await resp.json();
+    allProducts = parseProducts(data.catalogo || []);
+    await fillMissingPrices(allProducts);
+    categories = detectCategories(allProducts);
+    renderTabs(categories);
+    filter();
+    const now = new Date().toLocaleTimeString('es-DO');
+    document.getElementById('stats').textContent = `${allProducts.length} productos · Sincronizado ${now}`;
   } catch(e) {
     console.warn('Refresh falló, manteniendo datos anteriores:', e.message);
     if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="empty"><h3>Error de conexión. Recarga la página.</h3></div>';
@@ -833,7 +739,7 @@ async function loadCatalog() {
 
 function startAutoRefresh() {
   if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => { loadCatalog(); }, 120000);
+  refreshTimer = setInterval(() => { loadCatalog(); }, REFRESH_MS);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') loadCatalog();
   });
