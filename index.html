@@ -6,9 +6,6 @@
 <title>Trifusion — Catálogo</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
 <style>
 :root {
   --bg: #050712; --surface: #101624; --surface2: #1a223a;
@@ -202,16 +199,6 @@ header{
 .bsi{background:rgba(255,255,255,.04);color:var(--muted);border:1px solid var(--border)}
 .bsi:hover{background:rgba(255,255,255,.1)}
 
-/* ===== ADMIN ===== */
-.asec{margin-top:8px;padding:10px;background:rgba(0,0,0,.3);border-radius:8px;border:1px solid rgba(100,80,180,.2);display:none}
-.es-admin .asec{display:block}
-.asec h4{font-size:12px;color:var(--accent);margin-bottom:6px}
-.arow{display:flex;gap:4px}
-.arow input{flex:1;padding:8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;outline:none;min-height:40px}
-.arow .b{padding:8px 12px;border-radius:6px;border:none;cursor:pointer;font-size:12px;min-height:40px}
-.bsv{background:rgba(0,200,83,.15);color:var(--success)}
-.bdl{background:rgba(255,75,106,.15);color:var(--danger)}
-
 /* ===== MODALS ===== */
 .overlay{
   position:fixed;inset:0;background:rgba(0,0,0,.88);backdrop-filter:blur(6px);
@@ -243,12 +230,6 @@ header{
 }
 .voverlay.active{display:flex}
 .voverlay img{max-width:100%;max-height:95vh;object-fit:contain;border-radius:8px}
-
-/* ===== LOGIN ===== */
-.lbox{max-width:380px;width:90%}
-.lbox input{width:100%;padding:12px;background:rgba(5,8,21,.9);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;margin-bottom:12px}
-.lbox input:focus{border-color:var(--accent)}
-.lbox .b{width:100%;padding:14px;border-radius:10px;border:none;background:var(--gradient);color:#02030a;font-weight:700;font-size:15px;cursor:pointer;min-height:var(--btn-min)}
 
 /* ===== TOAST ===== */
 .toast{
@@ -390,7 +371,6 @@ header{
     <div class="header-right">
       <a href="https://wa.me/18298725163" class="wa-badge" target="_blank"><i class="fab fa-whatsapp"></i><span class="wa-txt"> 829-872-5163</span></a>
       <button class="btn-ic" id="btnRefresh" title="Actualizar"><i class="fas fa-sync"></i></button>
-      <button class="btn-ic" id="btnAdmin" title="Admin"><i class="fas fa-user-cog"></i></button>
     </div>
   </div>
 </header>
@@ -415,13 +395,6 @@ header{
 
 <div id="toast" class="toast"></div>
 
-<div class="overlay" id="loginModal"><div class="mbox lbox">
-  <h2><i class="fas fa-user-shield"></i> Admin</h2>
-  <input type="email" id="adminEmail" placeholder="Correo">
-  <input type="password" id="adminPassword" placeholder="Contraseña">
-  <button class="b" id="submitLogin">Ingresar</button>
-</div></div>
-
 <div class="voverlay" id="voverlay"><img id="vimg" src="" alt=""></div>
 
 <div class="overlay" id="detailModal"><div class="mbox" id="modalBody"></div></div>
@@ -431,32 +404,33 @@ header{
 <a href="https://wa.me/18298725163" class="wfloat" target="_blank"><i class="fab fa-whatsapp"></i></a>
 
 <script>
-// ===== FIREBASE =====
-const firebaseConfig = {
-  apiKey: "AIzaSyDlOJqBgd-8KqUT-Y94lsma5W8T79PsPjM",
-  authDomain: "trifusion-cotizador.firebaseapp.com",
-  projectId: "trifusion-cotizador",
-  storageBucket: "trifusion-cotizador.firebasestorage.app",
-  messagingSenderId: "407374211882",
-  appId: "1:407374211882:web:b692792ccc39c8d48f4c53"
-};
-if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.firestore();
-
-// ===== FUENTE DE DATOS: ydctechnology.com/precios =====
-const API_BASE = 'https://ydctechnology.com/api/';
-const API_URL = `${API_BASE}getPrecios2?visible=1`;
-const IMG_BASE = 'https://ydctechnology.com/public';
-const MARKUP = 1.25; // mismo porcentaje que antes: +25% sobre cada precio
-const REFRESH_MS = 30000; // sincronización en tiempo real
-
+// ===== FUENTE DE DATOS: misma que ydctechnology.com/precios =====
+// La API de la página puede cambiar: se descubre automáticamente desde la propia página
+const DEFAULT_API_BASE = 'https://ydctechnology.com/api/';
+const APP_URL = 'https://v0-editable-price-list.vercel.app/'; // app que sirve ydctechnology.com/precios
+const LS_API_BASE = 'catalog_api_base';
+const REFRESH_MS = 10000; // sincronización en tiempo real (espejo de ydctechnology.com/precios)
+const MARKUP = 1.25; // política de precio: +25% sobre el precio de la página
 function applyMarkup(v) { return Math.round(v * MARKUP); }
+// Caché propia del catálogo (últimos datos buenos de la API) para cuando falle la red
+const LS_PRODUCTS = 'trifusion_products';
+const LS_CATEGORIES = 'trifusion_categories';
 
-let allProducts = [], categories = [], esAdmin = false, imageCache = {};
-let currentView = 'grid', activeCategory = 'all', refreshTimer = null;
+function withTimeout(ms) {
+  return (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(ms) : undefined;
+}
+function savedApiBase() {
+  try { return localStorage.getItem(LS_API_BASE); } catch(e) { return null; }
+}
+function deriveImgBase(base) { return base.replace(/\/api\/?$/, '') + '/public'; }
+let API_BASE = savedApiBase() || DEFAULT_API_BASE;
+let IMG_BASE = deriveImgBase(API_BASE);
+
+let allProducts = [], categories = [];
+let currentView = 'grid', activeCategory = 'all', refreshTimer = null, apiFailCount = 0;
 
 function fmt(n) { return '$'+n.toLocaleString('es-DO'); }
+function hx(s) { let h = 0; for (let i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0; } return h.toString(36); }
 function huella(n) {
   return n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
     .replace(/[\u{1F300}-\u{1FAFF}]/gu,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
@@ -471,6 +445,7 @@ function toast(msg, type) {
 }
 
 function openDuckDuckGo(p) {
+  if (!p || !p.modelo) return;
   window.open('https://duckduckgo.com/?q='+encodeURIComponent(modelForSearch(p)+' '+p.category)+'&iax=images&ia=images','_blank');
 }
 
@@ -478,69 +453,173 @@ function openViewer(src) {
   document.getElementById('vimg').src=src;
   document.getElementById('voverlay').classList.add('active');
 }
+document.getElementById('vimg').addEventListener('error', function() {
+  if (this.dataset.retried) {
+    this.style.display = 'none';
+    const n = document.createElement('div');
+    n.style.cssText = 'color:#fff;font-size:18px;padding:40px';
+    n.textContent = '📷 Imagen no disponible';
+    this.parentNode.appendChild(n);
+    return;
+  }
+  this.dataset.retried = '1';
+  setTimeout(() => { this.src = this.src + (this.src.includes('?') ? '&' : '?') + '_r=' + Date.now(); }, 1000);
+});
 document.getElementById('voverlay').addEventListener('click',()=>{
   document.getElementById('voverlay').classList.remove('active');
   document.getElementById('vimg').src='';
 });
 
-// ===== LOAD IMAGES FROM FIRESTORE =====
-async function loadFirebaseImages() {
-  try {
-    const snap = await db.collection('products').get();
-    const cache = {};
-    snap.forEach(doc => {
-      const d = doc.data();
-      if (d.huella && d.imageUrl && d.imageUrl.startsWith('http')) cache[d.huella] = d.imageUrl;
-    });
-    return cache;
-  } catch(e) {
-    console.warn('Firestore error:', e);
-    return {};
-  }
-}
-
-// ===== PARSE PRODUCTS FROM YDC API =====
-function imageFromFoto(urlFoto) {
+// ===== PARSE PRODUCTS FROM YDC API (mismo mapeo que ydctechnology.com/precios) =====
+// Las imágenes vienen de la propia página real: urlFoto -> https://ydctechnology.com/public/...
+// Si la API cambia los nombres de campos, se toleran alternativas comunes para no perder la sincronización
+function resolveImage(urlFoto) {
   const u = (urlFoto || '').trim();
-  if (!u) return '';
-  return u.startsWith('https') ? u : IMG_BASE + u;
+  return u ? (u.startsWith('https') ? u : IMG_BASE + u) : '';
 }
+// URL final de la imagen con firma del producto: si el admin edita el producto,
+// la firma cambia y el navegador re-descarga la imagen (nunca muestra una vieja)
+function imgSrc(p) {
+  if (!p.imageUrl) return '';
+  return p.imageUrl + (p.imageUrl.includes('?') ? '&' : '?') + '_v=' + p.imgQ;
+}
+const firstVal = (o, keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return ''; };
 
-function parseProducts(catalogo) {
+function buildCatalog(catalogo) {
+  const categories = (catalogo || []).map(c => ({
+    id: c.id, name: firstVal(c, ['descripcion','nombre','name','titulo']) || `Cat ${c.id}`,
+    order: parseInt(c.orden) || 0,
+    visible: String(c.visible) === '1', color: c.color || '#4472C4'
+  }));
   const products = [];
   (catalogo || []).forEach(cat => {
-    (cat.productos || []).forEach(p => {
-      const name = (p.descripcion || '').trim();
-      if (!name) return;
-      const isTransito = String(p.isEnCaminoPrecios) === '1';
-      const precio = parseFloat(p.precio) || 0;
-      const h = huella(name);
-      const baseImg = imageFromFoto(p.urlFoto);
+    (cat.productos || cat.items || []).forEach(p => {
+      const name = firstVal(p, ['descripcion','nombre','name','titulo']).trim();
+      const urlFoto = firstVal(p, ['urlFoto','foto','imagen','image']);
+      const enCamino = String(firstVal(p, ['isEnCaminoPrecios','enCamino','transito','isTransito'])) === '1';
       products.push({
-        emoji: '', modelo: name, name, nameClean: name,
-        category: cat.descripcion, precio: applyMarkup(precio),
-        isTransito, hasPrecio: precio > 0,
-        huella: h, imageUrl: imageCache[h] || baseImg,
-        raw: p,
+        id: p.id ?? p.productoId ?? '', categoryId: cat.id,
+        image: resolveImage(urlFoto), // igual que la página real: solo urlFoto
+        urlFoto: urlFoto || '', urlFotoExterna: (p.urlFotoExterna || '').trim(),
+        name: name || '', specs: name,
+        price1: parseFloat(firstVal(p, ['precio1','precio','price1','price'])) || 0,
+        price2: parseFloat(p.precio2) || 0,
+        price3: parseFloat(p.precio3) || 0, price4: parseFloat(p.precio4) || 0,
+        costo: parseFloat(p.costo) || 0,
+        visible: String(p.visible) === '1', enCamino,
+        cantArticulo: parseFloat(firstVal(p, ['cantarticulo','cantArticulo','cantidad','stock'])) || 0,
       });
     });
   });
-  return products;
+  return { products, categories };
 }
 
-// Completa precios faltantes (getPreciosArticuloKaptas2) — equivale a "expandir" en la web original
-async function fillMissingPrices(products) {
-  const missing = products.filter(p => !p.hasPrecio && p.raw && p.raw.idsubartic);
-  await Promise.all(missing.map(async p => {
-    try {
-      const resp = await fetch(`${API_BASE}getPreciosArticuloKaptas2?idSubArticulo=${p.raw.idsubartic}`, { signal: AbortSignal.timeout(8000) });
-      if (!resp.ok) return;
-      const data = await resp.json();
-      const pr = data && data.preciosArticulo;
-      const v = pr ? (parseFloat(pr.precio1) || 0) : 0;
-      if (v > 0) { p.precio = applyMarkup(v); p.hasPrecio = true; }
-    } catch(e) {}
-  }));
+function toDisplayProducts(siteProducts, siteCategories) {
+  const catMap = {};
+  (siteCategories || []).forEach(c => { catMap[c.id] = c.name; });
+  const list = [];
+  (siteProducts || []).forEach(p => {
+    const name = p.name || '';
+    if (!name) return;
+    const h = huella(name);
+    // La página real marca "EN TRÁNSITO" cuando el producto va en camino O no tiene stock (cantArticulo 0)
+    const isTransito = !!p.enCamino || (p.cantArticulo || 0) === 0;
+    const precio = p.price1 > 0 ? applyMarkup(p.price1) : 0; // +25% sobre el precio de la página
+    // Firma del producto: si el admin edita el producto, la firma cambia y la imagen se re-descarga
+    // (si el archivo se sobrescribió en la misma URL, el navegador trae la imagen nueva al momento)
+    const firma = [p.id || '', name, p.price1, p.cantArticulo, p.enCamino ? '1' : '0', p.urlFoto || ''].join('|');
+    const imgQ = hx(firma);
+    const imageUrl = p.image || '';
+    list.push({
+      emoji: '', modelo: name, name, nameClean: name,
+      category: catMap[p.categoryId] || 'General',
+      precio, isTransito,
+      hasPrecio: precio > 0 && !isTransito,
+      huella: h, imageUrl, imgQ,
+      raw: p,
+    });
+  });
+  return list;
+}
+
+// ===== DESCUBRIMIENTO DE LA API QUE USA LA PÁGINA (puede cambiar) =====
+async function discoverApiBase() {
+  // 1) Proxy del servidor local (sin límites de CORS)
+  try {
+    const r = await fetch('/api/discover', { signal: withTimeout(10000) });
+    if (r.ok) {
+      const j = await r.json();
+      if (j && typeof j.apiBase === 'string' && j.apiBase.startsWith('http')) return j.apiBase;
+    }
+  } catch(e) {}
+  // 2) Directo desde el navegador (la app en Vercel permite CORS *)
+  try {
+    const r = await fetch(APP_URL, { signal: withTimeout(10000) });
+    if (!r.ok) return null;
+    const html = await r.text();
+    const chunks = [...html.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)]
+      .map(m => { try { return new URL(m[1], APP_URL).href; } catch(e) { return null; } })
+      .filter(Boolean);
+    for (const chunkUrl of chunks.slice(0, 15)) {
+      try {
+        const cr = await fetch(chunkUrl, { signal: withTimeout(8000) });
+        if (!cr.ok) continue;
+        const code = await cr.text();
+        const m = code.match(/https:\/\/[a-zA-Z0-9.-]+\/api\//);
+        if (m) return m[0];
+      } catch(e) {}
+    }
+  } catch(e) {}
+  return null;
+}
+
+function setApiBase(base) {
+  API_BASE = base;
+  IMG_BASE = deriveImgBase(base);
+  try { localStorage.setItem(LS_API_BASE, base); } catch(e) {}
+}
+
+async function fetchCatalogFrom(base) {
+  try {
+    const resp = await fetch(`${base}getPrecios2?visible=1`, { signal: withTimeout(12000) }).catch(() => null);
+    if (!resp || !resp.ok) return null;
+    const data = await resp.json();
+    if (!data || !Array.isArray(data.catalogo) || !data.catalogo.length) return null;
+    const parsed = buildCatalog(data.catalogo);
+    // Estructura inválida o sin datos útiles = respuesta mala; se ignora para no romper lo visible
+    if (!parsed.products.length) return null;
+    const conNombre = parsed.products.filter(p => p.name).length;
+    if (conNombre < parsed.products.length * 0.5) return null;
+    return parsed;
+  } catch(e) { return null; }
+}
+
+// ===== CACHÉ PROPIA (últimos datos buenos, modo offline) =====
+function saveCatalogCache(products, categories) {
+  try {
+    localStorage.setItem(LS_PRODUCTS, JSON.stringify(products));
+    localStorage.setItem(LS_CATEGORIES, JSON.stringify(categories));
+  } catch(e) {}
+}
+function loadCatalogCache() {
+  try {
+    const p = localStorage.getItem(LS_PRODUCTS);
+    const c = localStorage.getItem(LS_CATEGORIES);
+    if (p && c) {
+      const products = JSON.parse(p), categories = JSON.parse(c);
+      if (Array.isArray(products) && products.length && Array.isArray(categories)) return { products, categories };
+    }
+  } catch(e) {}
+  return null;
+}
+
+function applyCatalogData(siteProducts, siteCategories) {
+  const next = toDisplayProducts(siteProducts, siteCategories);
+  if (!next.length) return; // nunca reemplazar una vista válida con una vacía
+  allProducts = next;
+  categories = detectCategories(allProducts);
+  renderTabs(categories);
+  filter(); // render() actualiza el contador de productos
 }
 
 function detectCategories(products) {
@@ -561,14 +640,14 @@ function renderTabs(cats) {
 
 function waText(p) {
   let msg = `Hola, me interesa: ${p.nameClean}`;
-  if (p.precio > 0) msg += ` ($${p.precio.toLocaleString('es-DO')})`;
+  if (p.precio > 0 && !p.isTransito) msg += ` ($${p.precio.toLocaleString('es-DO')})`;
   return encodeURIComponent(msg);
 }
 
 function openDetail(p) {
-  const hasP = p.precio > 0;
+  const hasP = p.precio > 0 && !p.isTransito;
   const wa = `https://wa.me/18298725163?text=${waText(p)}`;
-  const img = p.imageUrl ? `<img src="${p.imageUrl}" alt="${p.name}" referrerpolicy="no-referrer" style="cursor:pointer">` : '<div style="text-align:center;padding:24px;color:var(--muted)">📷 Sin imagen</div>';
+  const img = p.imageUrl ? `<img src="${imgSrc(p)}" alt="${p.name}" referrerpolicy="no-referrer" style="cursor:pointer">` : '<div style="text-align:center;padding:24px;color:var(--muted)">📷 Sin imagen</div>';
   document.getElementById('modalBody').innerHTML = `
     <span class="cat">${p.category}</span><h2>${p.name}</h2>
     ${img}
@@ -582,7 +661,17 @@ function openDetail(p) {
       <button class="b bsi" onclick="openDuckDuckGo(allProducts.find(x=>x.huella==='${p.huella}'))">🔍 Imagen</button>
     </div>`;
   const mi = document.getElementById('modalBody').querySelector('img');
-  if (mi) mi.addEventListener('click', () => openViewer(p.imageUrl));
+  if (mi) {
+    mi.addEventListener('click', () => openViewer(imgSrc(p)));
+    mi.addEventListener('error', () => {
+      if (mi.dataset.retried) {
+        mi.outerHTML = '<div style="text-align:center;padding:24px;color:var(--muted)">📷 Sin imagen</div>';
+        return;
+      }
+      mi.dataset.retried = '1';
+      setTimeout(() => { mi.src = imgSrc(p) + '&_r=' + Date.now(); }, 1000);
+    });
+  }
   document.getElementById('detailModal').classList.add('active');
 }
 
@@ -591,13 +680,13 @@ function createCard(p) {
   const d = document.createElement('div');
   d.className = 'card' + (isLV ? ' list-view' : '');
   const hasImg = !!p.imageUrl;
-  const hasP = p.precio > 0;
+  const hasP = p.precio > 0 && !p.isTransito;
   const sl = p.isTransito ? 'trs' : 'avl';
   const st = p.isTransito ? '🔄 Tránsito' : '✅ Disponible';
 
   let ih;
   if (hasImg) {
-    ih = `<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`;
+    ih = `<img src="${imgSrc(p)}" alt="${p.name}" loading="lazy" referrerpolicy="no-referrer">`;
   } else {
     ih = `<div class="no-img"><div style="font-size:28px">📷</div>Sin imagen</div>`;
   }
@@ -616,59 +705,26 @@ function createCard(p) {
         <button class="b bdt dt-btn">Detalles</button>
         <button class="b bsi si-btn">🔍</button>
       </div>
-      ${esAdmin?`
-        <div class="asec">
-          <h4>📸 Imagen</h4>
-          <div class="arow">
-            <input type="text" class="iinput" placeholder="URL..." value="${p.imageUrl}">
-            <button class="b bsv sv-btn">💾</button>
-            ${hasImg?`<button class="b bdl dl-btn">🗑️</button>`:''}
-          </div>
-        </div>`:''}
     </div>`;
 
-  d.querySelector('.img-wrap').addEventListener('click', () => { if(hasImg) openViewer(p.imageUrl); else openDuckDuckGo(p); });
+  d.querySelector('.img-wrap').addEventListener('click', () => { if(hasImg) openViewer(imgSrc(p)); else openDuckDuckGo(p); });
   const cardImg = d.querySelector('.img-wrap img');
   if (cardImg) cardImg.addEventListener('error', () => {
-    if (cardImg.dataset.retried) return;
-    cardImg.dataset.retried = '1';
-    setTimeout(() => {
-      cardImg.src = p.imageUrl + (p.imageUrl.includes('?') ? '&' : '?') + '_r=' + Date.now();
-    }, 1000);
+    // 1er intento: recargar con parámetro nuevo (puede ser caché corrupta del navegador)
+    if (!cardImg.dataset.retried) {
+      cardImg.dataset.retried = '1';
+      setTimeout(() => {
+        cardImg.src = imgSrc(p) + '&_r=' + Date.now();
+      }, 1000);
+      return;
+    }
+    // 2do intento falló: la imagen ya no existe en la página real -> placeholder + búsqueda (igual que la página real)
+    const wrap = d.querySelector('.img-wrap');
+    wrap.innerHTML = '<div class="no-img"><div style="font-size:28px">📷</div>Sin imagen</div>';
+    wrap.addEventListener('click', () => openDuckDuckGo(p));
   });
   d.querySelector('.dt-btn').addEventListener('click', () => openDetail(p));
   d.querySelector('.si-btn').addEventListener('click', () => openDuckDuckGo(p));
-
-  if (esAdmin) {
-    const sv = d.querySelector('.sv-btn');
-    const dl = d.querySelector('.dl-btn');
-    const inp = d.querySelector('.iinput');
-    if (sv) sv.addEventListener('click', async () => {
-      const url = inp.value.trim();
-      if (!url) { toast('Ingresa una URL','er'); return; }
-      if (!url.startsWith('http://') && !url.startsWith('https://')) { toast('URL debe comenzar con http:// o https://','er'); return; }
-      try {
-        if (imageCache[p.huella]) {
-          const snap = await db.collection('products').where('huella','==',p.huella).get();
-          if (!snap.empty) await db.collection('products').doc(snap.docs[0].id).update({imageUrl:url,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-        } else {
-          await db.collection('products').add({huella:p.huella,imageUrl:url,nombreOriginal:p.name,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-        }
-        toast(`Guardada: ${p.nameClean}`);
-        imageCache = await loadFirebaseImages();
-        p.imageUrl = url; filter();
-      } catch(e) { toast('Error: '+e.message,'er'); }
-    });
-    if (dl) dl.addEventListener('click', async () => {
-      try {
-        const snap = await db.collection('products').where('huella','==',p.huella).get();
-        if (!snap.empty) await db.collection('products').doc(snap.docs[0].id).update({imageUrl:firebase.firestore.FieldValue.delete(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-        toast('Imagen eliminada');
-        imageCache = await loadFirebaseImages();
-        p.imageUrl = imageCache[p.huella] || imageFromFoto(p.raw && p.raw.urlFoto) || ''; filter();
-      } catch(e) { toast('Error: '+e.message,'er'); }
-    });
-  }
   return d;
 }
 
@@ -713,28 +769,50 @@ function filter() {
   render(f);
 }
 
+let refreshing = false;
 async function loadCatalog() {
+  if (refreshing) return; // evita llamadas superpuestas (intervalo + visibilidad + botón)
+  refreshing = true;
   const firstLoad = allProducts.length === 0;
-  if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="loading"><div class="spin"></div>Cargando...</div>';
-  try {
-    const [cache, resp] = await Promise.all([
-      loadFirebaseImages().catch(() => ({})),
-      fetch(API_URL, { signal: AbortSignal.timeout(15000) }).catch(() => null),
-    ]);
-    imageCache = cache;
-    if (!resp || !resp.ok) throw new Error('API no disponible');
-    const data = await resp.json();
-    allProducts = parseProducts(data.catalogo || []);
-    await fillMissingPrices(allProducts);
-    categories = detectCategories(allProducts);
-    renderTabs(categories);
-    filter();
-    const now = new Date().toLocaleTimeString('es-DO');
-    document.getElementById('stats').textContent = `${allProducts.length} productos · Sincronizado ${now}`;
-  } catch(e) {
-    console.warn('Refresh falló, manteniendo datos anteriores:', e.message);
-    if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="empty"><h3>Error de conexión. Recarga la página.</h3></div>';
+  if (firstLoad) {
+    // Instante: mostrar el caché local (últimos datos buenos) mientras llega la API
+    const cached = loadCatalogCache();
+    if (cached) {
+      applyCatalogData(cached.products, cached.categories);
+    } else {
+      document.getElementById('catalog').innerHTML = '<div class="loading"><div class="spin"></div>Cargando...</div>';
+    }
   }
+  try {
+    // En paralelo: API actual y redescubrimiento de la API de la página
+    const [built0, discovered] = await Promise.all([
+      fetchCatalogFrom(API_BASE),
+      (firstLoad || apiFailCount >= 2) ? discoverApiBase() : Promise.resolve(null),
+    ]);
+    let built = built0;
+    if (!built && discovered && discovered !== API_BASE) {
+      setApiBase(discovered);
+      built = await fetchCatalogFrom(discovered);
+    }
+    if (!built && API_BASE !== DEFAULT_API_BASE) {
+      setApiBase(DEFAULT_API_BASE);
+      built = await fetchCatalogFrom(DEFAULT_API_BASE);
+    }
+    if (built) {
+      apiFailCount = 0;
+      saveCatalogCache(built.products, built.categories); // última copia local para modo offline
+      applyCatalogData(built.products, built.categories);
+      return true;
+    }
+    apiFailCount++;
+  } catch(e) {} finally {
+    refreshing = false;
+  }
+  // Respaldo silencioso: caché local (últimos datos buenos)
+  const cached = loadCatalogCache();
+  if (cached) { applyCatalogData(cached.products, cached.categories); return false; }
+  if (firstLoad) document.getElementById('catalog').innerHTML = '<div class="empty"><h3>Esperando conexión... se mostrará el catálogo automáticamente</h3></div>';
+  return false;
 }
 
 function startAutoRefresh() {
@@ -743,22 +821,11 @@ function startAutoRefresh() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') loadCatalog();
   });
+  window.addEventListener('online', () => loadCatalog()); // al reconectarse internet, sincroniza al instante
 }
 
 // Events
-document.getElementById('btnAdmin').addEventListener('click', () => document.getElementById('loginModal').classList.toggle('active'));
-document.getElementById('submitLogin').addEventListener('click', () => {
-  const e = document.getElementById('adminEmail').value.trim();
-  const p = document.getElementById('adminPassword').value.trim();
-  if (!e||!p) { toast('Completa los campos','er'); return; }
-  auth.signInWithEmailAndPassword(e, p).catch(er => toast('Error: '+er.message,'er'));
-});
-document.getElementById('btnRefresh').addEventListener('click', () => { loadCatalog(); toast('Actualizado','ok'); });
-auth.onAuthStateChanged(user => {
-  esAdmin = !!user;
-  document.getElementById('btnAdmin').innerHTML = esAdmin ? '<i class="fas fa-check"></i>' : '<i class="fas fa-user-cog"></i>';
-  if (user) { toast('Admin conectado','ok'); filter(); }
-});
+document.getElementById('btnRefresh').addEventListener('click', () => { loadCatalog().then(ok => toast(ok ? 'Actualizado' : 'Sin conexión, mostrando datos guardados', ok ? 'ok' : '')); });
 
 document.getElementById('btnGv').addEventListener('click', () => {
   document.getElementById('btnGv').classList.add('active'); document.getElementById('btnLv').classList.remove('active');
@@ -782,7 +849,7 @@ document.getElementById('priceMax').addEventListener('input', filter);
 document.getElementById('detailModal').addEventListener('click', function(e) { if (e.target === this) this.classList.remove('active'); });
 
 // Init
-loadCatalog();
+loadCatalog().catch(() => {});
 startAutoRefresh();
 </script>
 </body>
