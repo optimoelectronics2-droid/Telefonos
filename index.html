@@ -544,15 +544,7 @@ function toDisplayProducts(siteProducts, siteCategories) {
 
 // ===== DESCUBRIMIENTO DE LA API QUE USA LA PÁGINA (puede cambiar) =====
 async function discoverApiBase() {
-  // 1) Proxy del servidor local (sin límites de CORS)
-  try {
-    const r = await fetch('/api/discover', { signal: withTimeout(10000) });
-    if (r.ok) {
-      const j = await r.json();
-      if (j && typeof j.apiBase === 'string' && j.apiBase.startsWith('http')) return j.apiBase;
-    }
-  } catch(e) {}
-  // 2) Directo desde el navegador (la app en Vercel permite CORS *)
+  // Directo desde el navegador (la app en Vercel permite CORS *) — funciona en Netlify sin servidor propio
   try {
     const r = await fetch(APP_URL, { signal: withTimeout(10000) });
     if (!r.ok) return null;
